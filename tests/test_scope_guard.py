@@ -88,3 +88,28 @@ class TestGetSlackClient:
             pytest.raises(ValueError, match="SLACK_USER_TOKEN"),
         ):
             get_slack_client()
+
+    def test_session_token_without_cookie_raises(self) -> None:
+        with (
+            patch("slack_mcp_server.client._slack_client", None),
+            patch.dict("os.environ", {"SLACK_USER_TOKEN": "xoxc-test"}, clear=True),
+            pytest.raises(ValueError, match="SLACK_USER_COOKIE"),
+        ):
+            get_slack_client()
+
+    def test_session_token_with_cookie_sends_d_cookie(self) -> None:
+        env = {"SLACK_USER_TOKEN": "xoxc-test", "SLACK_USER_COOKIE": "xoxd-abc"}
+        with (
+            patch("slack_mcp_server.client._slack_client", None),
+            patch.dict("os.environ", env, clear=True),
+        ):
+            client = get_slack_client()
+        assert client._web.headers.get("Cookie") == "d=xoxd-abc"
+
+    def test_cookie_with_d_prefix_is_not_doubled(self) -> None:
+        client = SlackClient(token="xoxc-test", cookie="d=xoxd-abc")
+        assert client._web.headers.get("Cookie") == "d=xoxd-abc"
+
+    def test_oauth_token_sends_no_cookie(self) -> None:
+        client = SlackClient(token="xoxp-test")
+        assert "Cookie" not in (client._web.headers or {})

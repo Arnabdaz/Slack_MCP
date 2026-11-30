@@ -11,17 +11,47 @@ send/reply to messages only after an explicit two-step confirmation.
 - **Sending is two-step:** `draft_message` returns a preview + one-time token;
   nothing posts until you call `send_message` with that token.
 
-## Slack app setup
+## Authentication
+
+The server accepts **either** of two token types (auto-detected by prefix):
+
+### Option A — User OAuth token (requires creating an app)
 
 1. Create an app at https://api.slack.com/apps.
 2. Under **OAuth & Permissions → User Token Scopes**, add:
    `search:read`, `channels:history`, `channels:read`, `users:read`, `chat:write`.
 3. Install the app to your workspace and copy the **User OAuth Token** (`xoxp-...`).
 
+### Option B — Browser session token (no app creation needed)
+
+Use this when your org blocks creating/installing Slack apps. It reuses the
+credentials your own logged-in browser already has, so no app is required.
+
+1. Open Slack in a browser and log in.
+2. Open DevTools → Console and run:
+   ```js
+   JSON.parse(localStorage.localConfig_v2).teams[
+     document.location.pathname.match(/\/client\/(T[A-Z0-9]+)/)[1]
+   ].token
+   ```
+   Copy the `xoxc-...` value.
+3. In DevTools → Application → Cookies, copy the value of the `d` cookie
+   (starts with `xoxd-...`).
+
+> Session tokens are tied to your login and rotate when you sign out. Treat them
+> like a password. This uses your own account's access — only public channels
+> are read, per the server-side guard.
+
 ## Configuration
 
 ```bash
-export SLACK_USER_TOKEN="xoxp-..."          # required
+# Option A — user OAuth token
+export SLACK_USER_TOKEN="xoxp-..."           # required
+
+# Option B — browser session token (both required together)
+export SLACK_USER_TOKEN="xoxc-..."           # session token
+export SLACK_USER_COOKIE="xoxd-..."          # matching `d` cookie value
+
 export SLACK_DRAFT_TTL_SECONDS=300           # optional, default 300
 ```
 
@@ -41,7 +71,10 @@ uv run slack-mcp
       "command": "uv",
       "args": ["run", "slack-mcp"],
       "cwd": "/absolute/path/to/slack-mcp",
-      "env": { "SLACK_USER_TOKEN": "xoxp-..." }
+      "env": {
+        "SLACK_USER_TOKEN": "xoxp-... or xoxc-...",
+        "SLACK_USER_COOKIE": "xoxd-...  (only needed with a xoxc- token)"
+      }
     }
   }
 }

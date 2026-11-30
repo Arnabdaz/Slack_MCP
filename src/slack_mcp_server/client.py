@@ -41,11 +41,21 @@ def is_public_channel(channel_obj: dict[str, Any]) -> bool:
 class SlackClient:
     """Async Slack Web API client scoped to public channels for reads."""
 
-    def __init__(self, token: str, *, web_client: Any | None = None) -> None:
+    def __init__(
+        self, token: str, *, cookie: str | None = None, web_client: Any | None = None
+    ) -> None:
         if web_client is not None:
             self._web: AsyncWebClient = web_client
         else:
-            self._web = AsyncWebClient(token=token)
+            # Browser session tokens (xoxc-...) are only accepted by Slack when the
+            # matching `d` cookie is sent alongside them — this is how Slack's own
+            # web client authenticates, and it needs no installed app. Standard
+            # user OAuth tokens (xoxp-...) need no cookie.
+            headers: dict[str, str] | None = None
+            if cookie:
+                d_value = cookie[2:] if cookie.startswith("d=") else cookie
+                headers = {"Cookie": f"d={d_value}"}
+            self._web = AsyncWebClient(token=token, headers=headers)
             self._web.retry_handlers.append(AsyncRateLimitErrorRetryHandler(max_retry_count=3))
         self._user_names: dict[str, str] = {}
 
@@ -221,10 +231,20 @@ def get_slack_client() -> SlackClient:
         if not token:
             msg = (
                 "Missing required environment variable: SLACK_USER_TOKEN\n"
-                "Set SLACK_USER_TOKEN to your Slack user OAuth token (xoxp-...)."
+                "Set SLACK_USER_TOKEN to either a user OAuth token (xoxp-...) or a\n"
+                "browser session token (xoxc-...). When using a xoxc- token you must\n"
+                "also set SLACK_USER_COOKIE to the matching `d` cookie value (xoxd-...)."
             )
             raise ValueError(msg)
-        _slack_client = SlackClient(token=token)
+        cookie = os.getenv("SLACK_USER_COOKIE")
+        if token.startswith("xoxc-") and not cookie:
+            msg = (
+                "SLACK_USER_TOKEN is a browser session token (xoxc-...), which also\n"
+                "requires the matching `d` cookie. Set SLACK_USER_COOKIE to the cookie\n"
+                "value (starts with xoxd-)."
+            )
+            raise ValueError(msg)
+        _slack_client = SlackClient(token=token, cookie=cookie)
     return _slack_client
 
 
